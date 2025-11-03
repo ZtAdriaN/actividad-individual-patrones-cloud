@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LYRA - Materialized View Demo</title>
+    <link rel="stylesheet" href="demo-styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>LYRA - Materialized View Demo</h1>
+            <p>Comparación de Performance: Consultas Complejas vs Vistas Materializadas</p>
+        </div>
+        
+        <div class="demo-section">
+            <h2>Estadísticas de la Base de Datos</h2>
+            <div id="statsContainer">
+                <div class="loading">
+                    <div class="spinner"></div>
+                    Cargando estadísticas...
+                </div>
+            </div>
+            <button onclick="loadStats()">Actualizar Estadísticas</button>
+        </div>
+        
+        <div class="demo-section">
+            <h2>Comparación de Performance</h2>
+            <p>Selecciona un ID de usuario (1-1000) para comparar el rendimiento de ambos métodos:</p>
+            <br>
+            <label for="userId"><strong>User ID:</strong></label>
+            <input type="number" id="userId" value="123" min="1" max="1000">
+            
+            <br><br>
+            
+            <button class="btn-slow" onclick="runSlowQuery()">
+                Consulta Compleja (Lenta)
+            </button>
+            
+            <button class="btn-fast" onclick="runFastQuery()">  
+                Vista Materializada (Rápida)
+            </button>
+            
+            <button class="btn-compare" onclick="runComparison()">
+                Comparar Ambos Métodos
+            </button>
+            
+            <button class="btn-refresh" onclick="refreshMaterializedView()">
+                Actualizar Vista Materializada
+            </button>
+        </div>
+        
+        <div id="results">
+            <!-- Los resultados se mostrarán aquí -->
+        </div>
+        
+        <div class="demo-section">
+            <h2>Gráfico de Performance</h2>
+            <canvas id="performanceChart" width="400" height="200"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:5000/api';
+        let performanceData = [];
+        let chart;
+        
+        // Inicializar gráfico
+        const ctx = document.getElementById('performanceChart').getContext('2d');
+        chart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Tiempo de Respuesta (segundos)',
+                    data: [],
+                    backgroundColor: []
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: { 
+                        beginAtZero: true,
+                        title: {
+                            display: true,
+                            text: 'Segundos'
+                        }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top'
+                    }
+                }
+            }
+        });
+
+        // Cargar estadísticas al iniciar
+        document.addEventListener('DOMContentLoaded', loadStats);
+
+        async function loadStats() {
+            const container = document.getElementById('statsContainer');
+            container.innerHTML = `
+                <div class="loading">
+                    <div class="spinner"></div>
+                    Cargando estadísticas...
+                </div>
+            `;
+            
+            try {
+                const response = await fetch(`${API_BASE}/stats`);
+                const data = await response.json();
+                
+                if (data.database_stats) {
+                    const stats = data.database_stats;
+                    container.innerHTML = `
+                        <div class="stats-grid">
+                            <div class="stat-card">
+                                <div class="stat-number">${stats.total_users.toLocaleString()}</div>
+                                <div class="stat-label">Usuarios</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number">${stats.total_playlists.toLocaleString()}</div>
+                                <div class="stat-label">Playlists</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number">${stats.total_interactions.toLocaleString()}</div>
+                                <div class="stat-label">Interacciones</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number">${stats.materialized_view_records.toLocaleString()}</div>
+                                <div class="stat-label">Registros MV</div>
+                            </div>
+                        </div>
+                        ${data.demo_ready ? 
+                            '<p style="color: #48bb78; font-weight: bold;">✅ Demo listo para usar</p>' : 
+                            '<p style="color: #f56565; font-weight: bold;">❌ Base de datos no configurada</p>'
+                        }
+                    `;
+                } else {
+                    container.innerHTML = '<p class="error">Error cargando estadísticas</p>';
+                }
+            } catch (error) {
+                container.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+
+        async function runSlowQuery() {
+            const userId = document.getElementById('userId').value;
+            const resultsDiv = document.getElementById('results');
+            
+            resultsDiv.innerHTML = `
+                <div class="demo-section slow">
+                    <h3>Consulta Compleja (Sin Vista Materializada)</h3>
+                    <div class="loading">
+                        <div class="spinner"></div>
+                        Ejecutando agregaciones complejas y joins múltiples... Por favor espera...
+                    </div>
+                </div>
+            `;
+            
+            try {
+                const start = performance.now();
+                const response = await fetch(`${API_BASE}/profile/${userId}/slow`);
+                const data = await response.json();
+                const clientTime = (performance.now() - start) / 1000;
+                
+                if (response.ok) {
+                    resultsDiv.innerHTML = `
+                        <div class="demo-section slow">
+                            <h3>Resultado: Consulta Compleja</h3>
+                            <p class="performance-metric">⏱️ ${data.performance.execution_time_seconds}s (Servidor) + ${clientTime.toFixed(3)}s (Red) = ${(data.performance.execution_time_seconds + clientTime).toFixed(3)}s total</p>
+                            <p><strong>Usuario:</strong> ${data.user_info.username} (${data.user_info.subscription_tier})</p>
+                            <p><strong>Método:</strong> ${data.performance.method}</p>
+                            <h4>Perfil Emocional:</h4>
+                            <pre>${JSON.stringify(data.emotional_profile, null, 2)}</pre>
+                        </div>
+                    `;
+                    
+                    // Agregar al gráfico
+                    updateChart('Consulta Compleja', data.performance.execution_time_seconds, '#f56565');
+                } else {
+                    resultsDiv.innerHTML = `<div class="demo-section error"><h3>Error</h3><p>${data.error}</p></div>`;
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="demo-section error"><h3>Error</h3><p>${error.message}</p></div>`;
+            }
+        }
+        
+        async function runFastQuery() {
+            const userId = document.getElementById('userId').value;
+            const resultsDiv = document.getElementById('results');
+            
+            resultsDiv.innerHTML = `
+                <div class="demo-section fast">
+                    <h3>Vista Materializada</h3>
+                    <div class="loading">
+                        <div class="spinner"></div>
+                        Consultando resultados pre-computados...
+                    </div>
+                </div>
+            `;
+            
+            try {
+                const start = performance.now();
+                const response = await fetch(`${API_BASE}/profile/${userId}/fast`);
+                const data = await response.json();
+                const clientTime = (performance.now() - start) / 1000;
+                
+                if (response.ok) {
+                    resultsDiv.innerHTML = `
+                        <div class="demo-section fast">
+                            <h3>Resultado: Vista Materializada</h3>
+                            <p class="performance-metric">⏱️ ${data.performance.execution_time_seconds}s (Servidor) + ${clientTime.toFixed(3)}s (Red) = ${(data.performance.execution_time_seconds + clientTime).toFixed(3)}s total</p>
+                            <p><strong>Usuario:</strong> ${data.user_info.username} (${data.user_info.subscription_tier})</p>
+                            <p><strong>Método:</strong> ${data.performance.method}</p>
+                            <p><strong>Última actualización:</strong> ${new Date(data.emotional_profile.last_updated).toLocaleString()}</p>
+                            <h4>Perfil Emocional:</h4>
+                            <pre>${JSON.stringify(data.emotional_profile, null, 2)}</pre>
+                        </div>
+                    `;
+                    
+                    // Agregar al gráfico
+                    updateChart('Vista Materializada', data.performance.execution_time_seconds, '#48bb78');
+                } else {
+                    resultsDiv.innerHTML = `<div class="demo-section error"><h3>Error</h3><p>${data.error}</p></div>`;
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="demo-section error"><h3>Error</h3><p>${error.message}</p></div>`;
+            }
+        }
+        
+        async function runComparison() {
+            const userId = document.getElementById('userId').value;
+            const resultsDiv = document.getElementById('results');
+            
+            resultsDiv.innerHTML = `
+                <div class="demo-section">
+                    <h3>Ejecutando Comparación</h3>
+                    <div class="loading">
+                        <div class="spinner"></div>
+                        Comparando ambos métodos...
+                    </div>
+                </div>
+            `;
+            
+            try {
+                const response = await fetch(`${API_BASE}/compare/${userId}`);
+                const data = await response.json();
+                
+                if (response.ok) {
+                    const slowTime = data.comparison.slow_method.time_seconds;
+                    const fastTime = data.comparison.fast_method.time_seconds;
+                    const improvement = data.performance_improvement || 'N/A';
+                    
+                    resultsDiv.innerHTML = `
+                        <div class="demo-section">
+                            <h3>Comparación de Performance - Usuario ${userId}</h3>
+                            <div class="comparison-grid">
+                                <div class="demo-section slow">
+                                    <h4>Método Lento</h4>
+                                    <p class="performance-metric">${slowTime}s</p>
+                                    <p>Status: ${data.comparison.slow_method.success ? '✅ Exitoso' : '❌ Error'}</p>
+                                </div>
+                                <div class="demo-section fast">
+                                    <h4>Método Rápido</h4>
+                                    <p class="performance-metric">${fastTime}s</p>
+                                    <p>Status: ${data.comparison.fast_method.success ? '✅ Exitoso' : '❌ Error'}</p>
+                                </div>
+                            </div>
+                            <div style="text-align: center; margin-top: 20px;">
+                                <h3 style="color: #4299e1;">Mejora: ${improvement}</h3>
+                            </div>
+                        </div>
+                    `;
+                    
+                    // Agregar ambos al gráfico
+                    updateChart('Comparación Lenta', slowTime, '#f56565');
+                    updateChart('Comparación Rápida', fastTime, '#48bb78');
+                } else {
+                    resultsDiv.innerHTML = `<div class="demo-section error"><h3>Error</h3><p>${data.error || 'Error en la comparación'}</p></div>`;
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="demo-section error"><h3>Error</h3><p>${error.message}</p></div>`;
+            }
+        }
+        
+        async function refreshMaterializedView() {
+            const resultsDiv = document.getElementById('results');
+            
+            resultsDiv.innerHTML = `
+                <div class="demo-section">
+                    <h3>Actualizando Vista Materializada</h3>
+                    <div class="loading">
+                        <div class="spinner"></div>
+                        Recalculando perfiles emocionales de todos los usuarios...
+                    </div>
+                </div>
+            `;
+            
+            try {
+                const response = await fetch(`${API_BASE}/refresh-materialized-view`, {
+                    method: 'POST'
+                });
+                const data = await response.json();
+                
+                if (response.ok) {
+                    resultsDiv.innerHTML = `
+                        <div class="demo-section success">
+                            <h3>Vista Materializada Actualizada</h3>
+                            <p class="performance-metric">⏱️ ${data.details.refresh_time_seconds}s</p>
+                            <p><strong>Registros actualizados:</strong> ${data.details.records_updated.toLocaleString()}</p>
+                            <p><strong>Timestamp:</strong> ${new Date(data.details.timestamp).toLocaleString()}</p>
+                            <p style="margin-top: 15px;">${data.message}</p>
+                        </div>
+                    `;
+                    
+                    // Recargar estadísticas
+                    loadStats();
+                } else {
+                    resultsDiv.innerHTML = `<div class="demo-section error"><h3>Error</h3><p>${data.error}</p></div>`;
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="demo-section error"><h3>Error</h3><p>${error.message}</p></div>`;
+            }
+        }
+        
+        function updateChart(method, time, color) {
+            const timestamp = new Date().toLocaleTimeString();
+            chart.data.labels.push(`${method}\n${timestamp}`);
+            chart.data.datasets[0].data.push(time);
+            chart.data.datasets[0].backgroundColor.push(color);
+            
+            // Mantener solo los últimos 8 resultados
+            if (chart.data.labels.length > 8) {
+                chart.data.labels.shift();
+                chart.data.datasets[0].data.shift();
+                chart.data.datasets[0].backgroundColor.shift();
+            }
+            
+            chart.update();
+        }
+    </script>
+</body>
+</html>

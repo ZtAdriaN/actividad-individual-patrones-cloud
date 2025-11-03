@@ -1,0 +1,10 @@
+# Database Configuration
+DB_HOST=localhost
+DB_NAME=lyra_demo
+DB_USER=postgres
+DB_PASSWORD=ghost2003
+DB_PORT=5432
+
+# Flask Configuration
+FLASK_ENV=development
+FLASK_DEBUG=True
